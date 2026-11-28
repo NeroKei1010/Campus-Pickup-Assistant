@@ -1,12 +1,17 @@
 import {
   ParcelGroup,
   ParcelInfo,
+  WaitingReminder,
+  WaitingReminderLevel,
   createInitialParcels,
   formatDateTime,
   getPendingParcels,
   getPickedUpParcels,
+  getWaitingReminder,
   groupParcelsByStation
 } from '../model/ParcelModel';
+import { Context } from '@kit.AbilityKit';
+import { ParcelLoadResult, loadParcels, saveParcels } from '../storage/ParcelStorage';
 
 @Entry
 @Component
@@ -19,7 +24,71 @@ struct Index {
   @State private arrivalTimeInput: string = formatDateTime(new Date());
   @State private validationMessage: string = '';
   @State private currentTab: number = 0;
+  @State private storageMessage: string = '';
+  @State private isStorageReady: boolean = false;
+  @State private reminderCalculationTime: number = Date.now();
+  private storageContext: Context | undefined = undefined;
   private nextParcelId: number = 4;
+
+  aboutToAppear(): void {
+    this.storageContext = this.getUIContext().getHostContext() as Context;
+    this.initializeParcels();
+  }
+
+  onPageShow(): void {
+    this.reminderCalculationTime = Date.now();
+  }
+
+  private async initializeParcels(): Promise<void> {
+    if (this.storageContext === undefined) {
+      this.storageMessage = '无法初始化本地存储，当前使用默认数据';
+      this.isStorageReady = true;
+      return;
+    }
+
+    try {
+      const result: ParcelLoadResult = await loadParcels(this.storageContext);
+      if (result.hasSavedData) {
+        this.parcels = result.parcels;
+        this.updateNextParcelId();
+      } else {
+        try {
+          await saveParcels(this.storageContext, this.parcels);
+        } catch (error) {
+          this.storageMessage = '初始化数据保存失败，当前仍可继续使用';
+        }
+      }
+    } catch (error) {
+      this.storageMessage = '读取本地数据失败，已保留当前数据';
+    } finally {
+      this.isStorageReady = true;
+    }
+  }
+
+  private updateNextParcelId(): void {
+    let maximumId: number = 3;
+    this.parcels.forEach((parcel: ParcelInfo) => {
+      const idValue: number = Number(parcel.id.replace('parcel-', ''));
+      if (!Number.isNaN(idValue) && idValue > maximumId) {
+        maximumId = idValue;
+      }
+    });
+    this.nextParcelId = maximumId + 1;
+  }
+
+  private async persistParcels(parcels: ParcelInfo[]): Promise<void> {
+    if (this.storageContext === undefined) {
+      this.storageMessage = '本地存储不可用，本次修改可能无法保留';
+      return;
+    }
+
+    try {
+      await saveParcels(this.storageContext, parcels);
+      this.storageMessage = '';
+    } catch (error) {
+      this.storageMessage = '保存失败，请稍后重试';
+    }
+  }
 
   private getPendingCount(): number {
     return getPendingParcels(this.parcels).length;
@@ -33,8 +102,12 @@ struct Index {
     return getPickedUpParcels(this.parcels);
   }
 
+  private getParcelReminder(parcel: ParcelInfo): WaitingReminder {
+    return getWaitingReminder(parcel, this.reminderCalculationTime);
+  }
+
   private markAsPickedUp(parcelId: string): void {
-    this.parcels = this.parcels.map((parcel: ParcelInfo) => {
+    const updatedParcels: ParcelInfo[] = this.parcels.map((parcel: ParcelInfo) => {
       if (parcel.id !== parcelId) {
         return parcel;
       }
@@ -48,6 +121,8 @@ struct Index {
         isPickedUp: true
       };
     });
+    this.parcels = updatedParcels;
+    this.persistParcels(updatedParcels);
   }
 
   private openAddForm(): void {
@@ -85,7 +160,9 @@ struct Index {
     };
 
     this.nextParcelId += 1;
-    this.parcels = this.parcels.concat(newParcel);
+    const updatedParcels: ParcelInfo[] = this.parcels.concat(newParcel);
+    this.parcels = updatedParcels;
+    this.persistParcels(updatedParcels);
     this.closeAddForm();
   }
 
@@ -127,11 +204,27 @@ struct Index {
           .backgroundColor('#EAF2FF')
           .borderRadius(17)
           .padding({ left: 14, right: 14 })
+          .enabled(this.isStorageReady)
           .onClick(() => {
             this.markAsPickedUp(parcel.id);
           })
       }
       .width('100%')
+
+      if (this.getParcelReminder(parcel).level !== WaitingReminderLevel.NONE) {
+        Row() {
+          Text(this.getParcelReminder(parcel).message)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.getParcelReminder(parcel).level === WaitingReminderLevel.SEVEN_DAYS ?
+              '#C53B32' : '#A76800')
+        }
+        .padding({ left: 11, right: 11, top: 7, bottom: 7 })
+        .backgroundColor(this.getParcelReminder(parcel).level === WaitingReminderLevel.SEVEN_DAYS ?
+          '#FFF0EE' : '#FFF7E6')
+        .borderRadius(8)
+        .alignSelf(ItemAlign.Start)
+      }
     }
     .width('100%')
     .padding(16)
@@ -192,6 +285,7 @@ struct Index {
       Row() {
         this.NavigationItem('⌂', '首页', this.currentTab === 0, () => {
           this.currentTab = 0;
+          this.reminderCalculationTime = Date.now();
         })
         this.NavigationItem('✓', '已取件', this.currentTab === 1, () => {
           this.currentTab = 1;
@@ -205,6 +299,18 @@ struct Index {
       .backgroundColor(Color.White)
     }
     .width('100%')
+  }
+
+  @Builder
+  StorageNotice() {
+    if (this.storageMessage.length > 0) {
+      Text(this.storageMessage)
+        .width('100%')
+        .fontSize(13)
+        .fontColor('#A33A4A')
+        .backgroundColor('#FFF0F2')
+        .padding({ left: 20, right: 20, top: 9, bottom: 9 })
+    }
   }
 
   @Builder
@@ -395,6 +501,8 @@ struct Index {
       .alignItems(HorizontalAlign.Start)
       .padding({ left: 20, right: 20, top: 18, bottom: 16 })
 
+      this.StorageNotice()
+
       if (this.getPickedUpList().length === 0) {
         Column({ space: 12 }) {
           Text('✓')
@@ -464,6 +572,7 @@ struct Index {
           .borderRadius(20)
           .height(40)
           .padding({ left: 16, right: 16 })
+          .enabled(this.isStorageReady)
           .onClick(() => {
             this.openAddForm();
           })
@@ -471,6 +580,8 @@ struct Index {
       .width('100%')
       .padding({ left: 20, right: 20, top: 18, bottom: 14 })
       .backgroundColor('#F5F8FC')
+
+      this.StorageNotice()
 
       Scroll() {
         Column({ space: 22 }) {
