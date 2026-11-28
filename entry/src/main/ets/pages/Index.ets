@@ -27,11 +27,15 @@ struct Index {
   @State private storageMessage: string = '';
   @State private isStorageReady: boolean = false;
   @State private reminderCalculationTime: number = Date.now();
+  @State private pendingCount: number = 0;
+  @State private parcelGroups: ParcelGroup[] = [];
+  @State private pickedUpParcels: ParcelInfo[] = [];
   private storageContext: Context | undefined = undefined;
   private nextParcelId: number = 4;
 
   aboutToAppear(): void {
     this.storageContext = this.getUIContext().getHostContext() as Context;
+    this.applyParcels(this.parcels);
     this.initializeParcels();
   }
 
@@ -49,7 +53,7 @@ struct Index {
     try {
       const result: ParcelLoadResult = await loadParcels(this.storageContext);
       if (result.hasSavedData) {
-        this.parcels = result.parcels;
+        this.applyParcels(result.parcels);
         this.updateNextParcelId();
       } else {
         try {
@@ -90,16 +94,13 @@ struct Index {
     }
   }
 
-  private getPendingCount(): number {
-    return getPendingParcels(this.parcels).length;
-  }
-
-  private getParcelGroups(): ParcelGroup[] {
-    return groupParcelsByStation(getPendingParcels(this.parcels));
-  }
-
-  private getPickedUpList(): ParcelInfo[] {
-    return getPickedUpParcels(this.parcels);
+  private applyParcels(parcels: ParcelInfo[]): void {
+    const updatedParcels: ParcelInfo[] = parcels.slice();
+    const pendingParcels: ParcelInfo[] = getPendingParcels(updatedParcels);
+    this.parcels = updatedParcels;
+    this.pendingCount = pendingParcels.length;
+    this.parcelGroups = groupParcelsByStation(pendingParcels);
+    this.pickedUpParcels = getPickedUpParcels(updatedParcels);
   }
 
   private getParcelReminder(parcel: ParcelInfo): WaitingReminder {
@@ -121,7 +122,7 @@ struct Index {
         isPickedUp: true
       };
     });
-    this.parcels = updatedParcels;
+    this.applyParcels(updatedParcels);
     this.persistParcels(updatedParcels);
   }
 
@@ -161,7 +162,7 @@ struct Index {
 
     this.nextParcelId += 1;
     const updatedParcels: ParcelInfo[] = this.parcels.concat(newParcel);
-    this.parcels = updatedParcels;
+    this.applyParcels(updatedParcels);
     this.persistParcels(updatedParcels);
     this.closeAddForm();
   }
@@ -493,7 +494,7 @@ struct Index {
           .fontWeight(FontWeight.Bold)
           .fontColor('#17233D')
 
-        Text(`共 ${this.getPickedUpList().length} 条记录`)
+        Text(`共 ${this.pickedUpParcels.length} 条记录`)
           .fontSize(13)
           .fontColor('#7A8499')
       }
@@ -503,7 +504,7 @@ struct Index {
 
       this.StorageNotice()
 
-      if (this.getPickedUpList().length === 0) {
+      if (this.pickedUpParcels.length === 0) {
         Column({ space: 12 }) {
           Text('✓')
             .fontSize(42)
@@ -526,7 +527,7 @@ struct Index {
       } else {
         Scroll() {
           Column({ space: 12 }) {
-            ForEach(this.getPickedUpList(), (parcel: ParcelInfo) => {
+            ForEach(this.pickedUpParcels, (parcel: ParcelInfo) => {
               this.PickedUpRecordCard(parcel)
             }, (parcel: ParcelInfo) => parcel.id)
           }
@@ -591,7 +592,7 @@ struct Index {
               .fontColor('#DDE8FF')
 
             Row({ space: 8 }) {
-              Text(`${this.getPendingCount()}`)
+              Text(`${this.pendingCount}`)
                 .fontSize(42)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(Color.White)
@@ -609,7 +610,7 @@ struct Index {
           .backgroundColor('#2878FF')
           .borderRadius(18)
 
-          ForEach(this.getParcelGroups(), (group: ParcelGroup) => {
+          ForEach(this.parcelGroups, (group: ParcelGroup) => {
             this.StationSection(group)
           }, (group: ParcelGroup) => group.stationName)
 
