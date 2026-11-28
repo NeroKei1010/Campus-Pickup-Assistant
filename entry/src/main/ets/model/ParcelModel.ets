@@ -45,6 +45,10 @@ export function getPendingParcels(parcels: ParcelInfo[]): ParcelInfo[] {
   return parcels.filter((parcel: ParcelInfo) => !parcel.isPickedUp);
 }
 
+export function getPickedUpParcels(parcels: ParcelInfo[]): ParcelInfo[] {
+  return parcels.filter((parcel: ParcelInfo) => parcel.isPickedUp);
+}
+
 export function groupParcelsByStation(parcels: ParcelInfo[]): ParcelGroup[] {
   const groups: ParcelGroup[] = [];
 

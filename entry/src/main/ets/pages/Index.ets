@@ -4,6 +4,7 @@ import {
   createInitialParcels,
   formatDateTime,
   getPendingParcels,
+  getPickedUpParcels,
   groupParcelsByStation
 } from '../model/ParcelModel';
 
@@ -17,6 +18,7 @@ struct Index {
   @State private stationNameInput: string = '';
   @State private arrivalTimeInput: string = formatDateTime(new Date());
   @State private validationMessage: string = '';
+  @State private currentTab: number = 0;
   private nextParcelId: number = 4;
 
   private getPendingCount(): number {
@@ -25,6 +27,27 @@ struct Index {
 
   private getParcelGroups(): ParcelGroup[] {
     return groupParcelsByStation(getPendingParcels(this.parcels));
+  }
+
+  private getPickedUpList(): ParcelInfo[] {
+    return getPickedUpParcels(this.parcels);
+  }
+
+  private markAsPickedUp(parcelId: string): void {
+    this.parcels = this.parcels.map((parcel: ParcelInfo) => {
+      if (parcel.id !== parcelId) {
+        return parcel;
+      }
+
+      return {
+        id: parcel.id,
+        courierName: parcel.courierName,
+        pickupCode: parcel.pickupCode,
+        stationName: parcel.stationName,
+        arrivalTime: parcel.arrivalTime,
+        isPickedUp: true
+      };
+    });
   }
 
   private openAddForm(): void {
@@ -93,6 +116,20 @@ struct Index {
           .fontWeight(FontWeight.Bold)
           .fontColor('#2878FF')
           .letterSpacing(1)
+
+        Blank()
+
+        Button('已取件')
+          .height(34)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#2878FF')
+          .backgroundColor('#EAF2FF')
+          .borderRadius(17)
+          .padding({ left: 14, right: 14 })
+          .onClick(() => {
+            this.markAsPickedUp(parcel.id);
+          })
       }
       .width('100%')
     }
@@ -130,7 +167,7 @@ struct Index {
   }
 
   @Builder
-  NavigationItem(icon: string, label: string, selected: boolean) {
+  NavigationItem(icon: string, label: string, selected: boolean, onSelect: () => void) {
     Column({ space: 4 }) {
       Text(icon)
         .fontSize(20)
@@ -143,6 +180,31 @@ struct Index {
     }
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
+    .onClick(onSelect)
+  }
+
+  @Builder
+  BottomNavigation() {
+    Column() {
+      Divider()
+        .color('#E8EDF5')
+
+      Row() {
+        this.NavigationItem('⌂', '首页', this.currentTab === 0, () => {
+          this.currentTab = 0;
+        })
+        this.NavigationItem('✓', '已取件', this.currentTab === 1, () => {
+          this.currentTab = 1;
+        })
+        this.NavigationItem('●', '我的', false, () => {
+        })
+      }
+      .width('100%')
+      .height(64)
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(Color.White)
+    }
+    .width('100%')
   }
 
   @Builder
@@ -261,6 +323,122 @@ struct Index {
   }
 
   @Builder
+  PickedUpRecordCard(parcel: ParcelInfo) {
+    Column({ space: 13 }) {
+      Row() {
+        Text(parcel.courierName)
+          .fontSize(16)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#17233D')
+
+        Blank()
+
+        Text('已取件')
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#28A06A')
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .backgroundColor('#E8F7F0')
+          .borderRadius(13)
+      }
+      .width('100%')
+
+      Row({ space: 8 }) {
+        Text('取件码')
+          .fontSize(13)
+          .fontColor('#7A8499')
+
+        Text(parcel.pickupCode)
+          .fontSize(19)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#34405A')
+      }
+      .width('100%')
+
+      Divider()
+        .color('#EEF1F6')
+
+      Row() {
+        Text(parcel.stationName)
+          .fontSize(13)
+          .fontColor('#56627A')
+
+        Blank()
+
+        Text(parcel.arrivalTime)
+          .fontSize(13)
+          .fontColor('#8A93A5')
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(16)
+    .backgroundColor(Color.White)
+    .borderRadius(14)
+    .shadow({ radius: 10, color: '#0D1D3D0F', offsetX: 0, offsetY: 4 })
+  }
+
+  @Builder
+  PickedUpContent() {
+    Column() {
+      Column({ space: 4 }) {
+        Text('已取件记录')
+          .fontSize(25)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#17233D')
+
+        Text(`共 ${this.getPickedUpList().length} 条记录`)
+          .fontSize(13)
+          .fontColor('#7A8499')
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 20, right: 20, top: 18, bottom: 16 })
+
+      if (this.getPickedUpList().length === 0) {
+        Column({ space: 12 }) {
+          Text('✓')
+            .fontSize(42)
+            .fontColor('#B7C7E5')
+
+          Text('还没有已取件记录')
+            .fontSize(17)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#56627A')
+
+          Text('在首页将包裹标记为已取件后，会显示在这里')
+            .fontSize(13)
+            .fontColor('#929BAD')
+            .textAlign(TextAlign.Center)
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ left: 36, right: 36, bottom: 50 })
+      } else {
+        Scroll() {
+          Column({ space: 12 }) {
+            ForEach(this.getPickedUpList(), (parcel: ParcelInfo) => {
+              this.PickedUpRecordCard(parcel)
+            }, (parcel: ParcelInfo) => parcel.id)
+          }
+          .width('100%')
+          .padding({ left: 20, right: 20, top: 6, bottom: 18 })
+        }
+        .layoutWeight(1)
+        .width('100%')
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+      }
+
+      this.BottomNavigation()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#F5F8FC')
+  }
+
+  @Builder
   HomeContent() {
     Column() {
       Row() {
@@ -335,18 +513,7 @@ struct Index {
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
 
-      Divider()
-        .color('#E8EDF5')
-
-      Row() {
-        this.NavigationItem('⌂', '首页', true)
-        this.NavigationItem('✓', '已取件', false)
-        this.NavigationItem('●', '我的', false)
-      }
-      .width('100%')
-      .height(64)
-      .padding({ left: 12, right: 12 })
-      .backgroundColor(Color.White)
+      this.BottomNavigation()
     }
     .width('100%')
     .height('100%')
@@ -355,7 +522,11 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      this.HomeContent()
+      if (this.currentTab === 0) {
+        this.HomeContent()
+      } else {
+        this.PickedUpContent()
+      }
 
       if (this.showAddForm) {
         Column() {
