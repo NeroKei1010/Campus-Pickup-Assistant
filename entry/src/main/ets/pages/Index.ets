@@ -1,56 +1,76 @@
-interface ParcelInfo {
-  station: string;
-  company: string;
-  pickupCode: string;
-  arrivalTime: string;
-}
-
-interface ParcelGroup {
-  station: string;
-  parcels: ParcelInfo[];
-}
+import {
+  ParcelGroup,
+  ParcelInfo,
+  createInitialParcels,
+  formatDateTime,
+  getPendingParcels,
+  groupParcelsByStation
+} from '../model/ParcelModel';
 
 @Entry
 @Component
 struct Index {
-  private readonly parcelGroups: ParcelGroup[] = [
-    {
-      station: '东区菜鸟驿站',
-      parcels: [
-        {
-          station: '东区菜鸟驿站',
-          company: '中通快递',
-          pickupCode: 'A10286',
-          arrivalTime: '今天 10:30'
-        },
-        {
-          station: '东区菜鸟驿站',
-          company: '圆通速递',
-          pickupCode: 'B58321',
-          arrivalTime: '昨天 16:20'
-        }
-      ]
-    },
-    {
-      station: '西区快递中心',
-      parcels: [
-        {
-          station: '西区快递中心',
-          company: '韵达快递',
-          pickupCode: 'C72915',
-          arrivalTime: '昨天 11:05'
-        }
-      ]
-    }
-  ];
+  @State private parcels: ParcelInfo[] = createInitialParcels();
+  @State private showAddForm: boolean = false;
+  @State private courierNameInput: string = '';
+  @State private pickupCodeInput: string = '';
+  @State private stationNameInput: string = '';
+  @State private arrivalTimeInput: string = formatDateTime(new Date());
+  @State private validationMessage: string = '';
+  private nextParcelId: number = 4;
 
-  private readonly pendingCount: number = 3;
+  private getPendingCount(): number {
+    return getPendingParcels(this.parcels).length;
+  }
+
+  private getParcelGroups(): ParcelGroup[] {
+    return groupParcelsByStation(getPendingParcels(this.parcels));
+  }
+
+  private openAddForm(): void {
+    this.courierNameInput = '';
+    this.pickupCodeInput = '';
+    this.stationNameInput = '';
+    this.arrivalTimeInput = formatDateTime(new Date());
+    this.validationMessage = '';
+    this.showAddForm = true;
+  }
+
+  private closeAddForm(): void {
+    this.showAddForm = false;
+    this.validationMessage = '';
+  }
+
+  private addParcel(): void {
+    const pickupCode: string = this.pickupCodeInput.trim();
+    const stationName: string = this.stationNameInput.trim();
+
+    if (pickupCode.length === 0 || stationName.length === 0) {
+      this.validationMessage = '请填写取件码和快递站点';
+      return;
+    }
+
+    const courierName: string = this.courierNameInput.trim();
+    const arrivalTime: string = this.arrivalTimeInput.trim();
+    const newParcel: ParcelInfo = {
+      id: `parcel-${this.nextParcelId}`,
+      courierName: courierName.length > 0 ? courierName : '其他快递',
+      pickupCode: pickupCode,
+      stationName: stationName,
+      arrivalTime: arrivalTime.length > 0 ? arrivalTime : formatDateTime(new Date()),
+      isPickedUp: false
+    };
+
+    this.nextParcelId += 1;
+    this.parcels = this.parcels.concat(newParcel);
+    this.closeAddForm();
+  }
 
   @Builder
   ParcelCard(parcel: ParcelInfo) {
     Column({ space: 14 }) {
       Row() {
-        Text(parcel.company)
+        Text(parcel.courierName)
           .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor('#17233D')
@@ -91,7 +111,7 @@ struct Index {
           .fontSize(10)
           .fontColor('#2878FF')
 
-        Text(group.station)
+        Text(group.stationName)
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor('#17233D')
@@ -104,7 +124,7 @@ struct Index {
 
       ForEach(group.parcels, (parcel: ParcelInfo) => {
         this.ParcelCard(parcel)
-      }, (parcel: ParcelInfo) => parcel.pickupCode)
+      }, (parcel: ParcelInfo) => parcel.id)
     }
     .width('100%')
   }
@@ -125,7 +145,123 @@ struct Index {
     .justifyContent(FlexAlign.Center)
   }
 
-  build() {
+  @Builder
+  FormField(label: string, placeholder: string, value: string,
+    onValueChange: (value: string) => void) {
+    Column({ space: 7 }) {
+      Text(label)
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#34405A')
+
+      TextInput({ text: value, placeholder: placeholder })
+        .width('100%')
+        .height(46)
+        .fontSize(15)
+        .fontColor('#17233D')
+        .placeholderColor('#A3ABBA')
+        .backgroundColor('#F5F8FC')
+        .borderRadius(10)
+        .padding({ left: 13, right: 13 })
+        .onChange(onValueChange)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  AddParcelForm() {
+    Column({ space: 17 }) {
+      Row() {
+        Column({ space: 4 }) {
+          Text('添加包裹')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor('#17233D')
+
+          Text('填写包裹信息，带 * 的项目为必填')
+            .fontSize(13)
+            .fontColor('#7A8499')
+        }
+        .alignItems(HorizontalAlign.Start)
+
+        Blank()
+
+        Button('×')
+          .width(36)
+          .height(36)
+          .fontSize(22)
+          .fontColor('#64708A')
+          .backgroundColor('#F1F4F9')
+          .borderRadius(18)
+          .onClick(() => {
+            this.closeAddForm();
+          })
+      }
+      .width('100%')
+
+      this.FormField('快递公司', '例如：中通快递', this.courierNameInput, (value: string) => {
+        this.courierNameInput = value;
+      })
+
+      this.FormField('取件码 *', '请输入取件码', this.pickupCodeInput, (value: string) => {
+        this.pickupCodeInput = value;
+        this.validationMessage = '';
+      })
+
+      this.FormField('快递站点 *', '例如：东区菜鸟驿站', this.stationNameInput, (value: string) => {
+        this.stationNameInput = value;
+        this.validationMessage = '';
+      })
+
+      this.FormField('到达时间', '格式：2026-11-28 20:30', this.arrivalTimeInput, (value: string) => {
+        this.arrivalTimeInput = value;
+      })
+
+      if (this.validationMessage.length > 0) {
+        Text(this.validationMessage)
+          .width('100%')
+          .fontSize(13)
+          .fontColor('#D9485F')
+      }
+
+      Row({ space: 12 }) {
+        Button('取消')
+          .layoutWeight(1)
+          .height(46)
+          .fontSize(15)
+          .fontColor('#4E5B73')
+          .backgroundColor('#EEF2F7')
+          .borderRadius(12)
+          .onClick(() => {
+            this.closeAddForm();
+          })
+
+        Button('确认添加')
+          .layoutWeight(1)
+          .height(46)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(Color.White)
+          .backgroundColor('#2878FF')
+          .borderRadius(12)
+          .onClick(() => {
+            this.addParcel();
+          })
+      }
+      .width('100%')
+      .margin({ top: 3 })
+    }
+    .width('90%')
+    .constraintSize({ maxWidth: 420 })
+    .padding(22)
+    .backgroundColor(Color.White)
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#25314D33', offsetX: 0, offsetY: 8 })
+  }
+
+  @Builder
+  HomeContent() {
     Column() {
       Row() {
         Column({ space: 4 }) {
@@ -150,6 +286,9 @@ struct Index {
           .borderRadius(20)
           .height(40)
           .padding({ left: 16, right: 16 })
+          .onClick(() => {
+            this.openAddForm();
+          })
       }
       .width('100%')
       .padding({ left: 20, right: 20, top: 18, bottom: 14 })
@@ -163,7 +302,7 @@ struct Index {
               .fontColor('#DDE8FF')
 
             Row({ space: 8 }) {
-              Text(`${this.pendingCount}`)
+              Text(`${this.getPendingCount()}`)
                 .fontSize(42)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(Color.White)
@@ -181,9 +320,9 @@ struct Index {
           .backgroundColor('#2878FF')
           .borderRadius(18)
 
-          ForEach(this.parcelGroups, (group: ParcelGroup) => {
+          ForEach(this.getParcelGroups(), (group: ParcelGroup) => {
             this.StationSection(group)
-          }, (group: ParcelGroup) => group.station)
+          }, (group: ParcelGroup) => group.stationName)
 
           Blank()
             .height(4)
@@ -212,5 +351,24 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor('#F5F8FC')
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      this.HomeContent()
+
+      if (this.showAddForm) {
+        Column() {
+          this.AddParcelForm()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#660B1830')
+        .padding({ top: 20, bottom: 20 })
+      }
+    }
+    .width('100%')
+    .height('100%')
   }
 }
